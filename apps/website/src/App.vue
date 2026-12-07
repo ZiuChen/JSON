@@ -1,0 +1,357 @@
+<script setup lang="ts">
+import JsonToTS from "json-to-ts";
+import type * as monaco from "monaco-editor";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+
+import EditorPane from "@/components/EditorPane.vue";
+import FooterBar from "@/components/FooterBar.vue";
+import Snackbar from "@/components/Snackbar.vue";
+import { copyText } from "@/core/clipboard";
+import { compressJson, evalJsInContext, formatText, parseJson, stripComments } from "@/core/json";
+import { applySystemTheme, jsonLanguageReady } from "@/core/monaco";
+import { jsonObjToXml } from "@/core/xml";
+import type { EditorAction, SnackbarMessage } from "@/types";
+
+type Editor = monaco.editor.IStandaloneCodeEditor;
+
+const FORMAT_ACTION = "editor.action.formatDocument";
+const FILTER_DEBOUNCE_MS = 50;
+
+const hasContent = ref(false);
+const filter = ref("");
+const message = ref<SnackbarMessage | null>(null);
+
+const inputHost = ref<HTMLElement>();
+const outputHost = ref<HTMLElement>();
+const fileInput = ref<HTMLInputElement>();
+
+let inputEditor: Editor | undefined;
+let outputEditor: Editor | undefined;
+let inputContentObject: unknown | Error | null = null;
+let filterTimer: ReturnType<typeof setTimeout> | undefined;
+
+const showMessage = (body: string, type: SnackbarMessage["type"] = "info") => {
+  message.value = { key: Date.now(), body, type };
+};
+
+const runFormatDocument = () => {
+  void inputEditor?.getAction(FORMAT_ACTION)?.run();
+};
+
+/**
+ * The JSON language mode registers its document formatting provider asynchronously,
+ * so a single request right after load can be dropped. Retry until the model settles.
+ */
+const formatDocumentWithRetry = (remaining = 8) => {
+  if (!inputEditor) return;
+  const before = inputEditor.getValue();
+  runFormatDocument();
+  setTimeout(() => {
+    if (!inputEditor || inputEditor.getValue() !== before) return;
+    if (remaining > 0) formatDocumentWithRetry(remaining - 1);
+  }, 100);
+};
+
+const setEditorFormatValue = (text: string) => {
+  if (!inputEditor) return;
+  inputEditor.setValue(formatText(text));
+  void jsonLanguageReady().then(() => formatDocumentWithRetry());
+};
+
+const detectInputJson = (): boolean => {
+  if (inputContentObject) {
+    if (inputContentObject instanceof Error) {
+      showMessage(inputContentObject.message, "error");
+      return false;
+    }
+    return true;
+  }
+
+  const text = inputEditor?.getValue();
+  if (!text?.trim()) {
+    showMessage("JSON 文本为空", "error");
+    return false;
+  }
+  try {
+    inputContentObject = parseJson(text);
+    return true;
+  } catch {
+    showMessage("错误的 JSON 格式", "error");
+    return false;
+  }
+};
+
+const jsFilterOutput = () => {
+  const text = inputEditor?.getValue();
+  let output = "";
+
+  if (text) {
+    try {
+      inputContentObject = parseJson(text);
+    } catch {
+      inputContentObject = null;
+    }
+    if (inputContentObject) {
+      output = evalJsInContext(filter.value, inputContentObject);
+    } else {
+      inputContentObject = new Error("错误的JSON格式");
+      output = "// 错误的JSON格式";
+    }
+  } else {
+    output = "// JSON为空";
+    inputContentObject = new Error("JSON为空");
+  }
+
+  outputEditor?.setValue(output);
+  requestAnimationFrame(() => outputEditor?.layout());
+};
+
+const handleReFormat = () => {
+  if (inputEditor) setEditorFormatValue(inputEditor.getValue());
+};
+
+const handleStripComments = () => {
+  if (inputEditor) setEditorFormatValue(stripComments(inputEditor.getValue()));
+};
+
+const handleExpandAll = () => inputEditor?.trigger("unfold", "editor.unfoldAll");
+const handleCollapseAll = () => inputEditor?.trigger("fold", "editor.foldAll");
+
+const copyResult = async (text: string, successBody: string) => {
+  try {
+    await copyText(text);
+    showMessage(successBody, "info");
+  } catch (error) {
+    showMessage((error as Error).message, "error");
+  }
+};
+
+/** Minified output must stay valid JSON, so comments are dropped first. */
+const compactSource = (text: string): string => compressJson(stripComments(text));
+
+const handleCompressCopy = () => {
+  if (!detectInputJson() || !inputEditor) return;
+  void copyResult(compactSource(inputEditor.getValue()), "已复制压缩 JSON");
+};
+
+const handleCompressQuoteCopy = () => {
+  if (!detectInputJson() || !inputEditor) return;
+  const compressed = compactSource(inputEditor.getValue());
+  void copyResult(JSON.stringify(compressed).replace(/^"|"$/g, ""), "已复制压缩转义 JSON");
+};
+
+const handleConvertXmlCopy = () => {
+  if (!detectInputJson()) return;
+  void copyResult(jsonObjToXml(inputContentObject), "已复制转换 XML");
+};
+
+const handleConvertTsCopy = () => {
+  if (!detectInputJson()) return;
+  let output: string;
+  try {
+    output = JsonToTS(inputContentObject as Record<string, unknown>).join("\n\n");
+  } catch (error) {
+    showMessage((error as Error).message, "error");
+    return;
+  }
+  void copyResult(output, "已复制转换 TypeScript");
+};
+
+const actions: Record<EditorAction, () => void> = {
+  reformat: handleReFormat,
+  collapseAll: handleCollapseAll,
+  expandAll: handleExpandAll,
+  stripComments: handleStripComments,
+  compressCopy: handleCompressCopy,
+  compressQuoteCopy: handleCompressQuoteCopy,
+  xmlCopy: handleConvertXmlCopy,
+  tsCopy: handleConvertTsCopy,
+};
+
+const runAction = (action: EditorAction) => actions[action]();
+
+const onInputReady = (editor: Editor) => {
+  inputEditor = editor;
+  hasContent.value = Boolean(editor.getValue());
+  editor.onDidChangeModelContent(() => {
+    hasContent.value = Boolean(editor.getValue());
+    inputContentObject = null;
+    if (!filter.value) return;
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => {
+      filterTimer = undefined;
+      jsFilterOutput();
+    }, FILTER_DEBOUNCE_MS);
+  });
+  editor.focus();
+};
+
+const onOutputReady = (editor: Editor) => {
+  outputEditor = editor;
+};
+
+const onPaste = (event: ClipboardEvent) => {
+  const text = event.clipboardData?.getData("text");
+  if (!text || !inputEditor) return;
+
+  if (!inputEditor.getValue()) {
+    event.stopPropagation();
+    event.preventDefault();
+    setEditorFormatValue(text);
+    return;
+  }
+
+  const selection = inputEditor.getSelection();
+  const model = inputEditor.getModel();
+  if (!selection || !model) return;
+
+  const lastLine = model.getLineCount();
+  const isWholeDocument =
+    selection.startLineNumber === 1 &&
+    selection.startColumn === 1 &&
+    selection.endLineNumber === lastLine &&
+    selection.endColumn === model.getLineContent(lastLine).length + 1;
+
+  if (isWholeDocument) {
+    event.stopPropagation();
+    event.preventDefault();
+    setEditorFormatValue(text);
+  }
+};
+
+// The original plugin swallows every Alt+key keydown here, which killed Monaco's
+// native Alt+Arrow word navigation. Only intercept the documented shortcuts.
+const onKeyDown = (event: KeyboardEvent) => {
+  if (event.code === "F1") {
+    event.stopPropagation();
+    event.preventDefault();
+    return;
+  }
+  if (!event.altKey) return;
+
+  const shortcut: EditorAction | undefined = (() => {
+    switch (event.code) {
+      case "KeyF":
+        return "reformat";
+      case "KeyC":
+        return "compressCopy";
+      case "Backslash":
+        return "compressQuoteCopy";
+      case "Period":
+        return event.shiftKey ? "expandAll" : "collapseAll";
+      default:
+        return undefined;
+    }
+  })();
+
+  if (!shortcut) return;
+  event.stopPropagation();
+  event.preventDefault();
+  runAction(shortcut);
+};
+
+const loadText = (text: string) => {
+  if (!text.trim()) return;
+  setEditorFormatValue(text);
+};
+
+const onFileChange = async (event: Event) => {
+  const file = (event.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  loadText(await file.text());
+};
+
+const onDrop = async (event: DragEvent) => {
+  const file = event.dataTransfer?.files?.[0];
+  if (!file) return;
+  loadText(await file.text());
+};
+
+const loadFromLocation = async () => {
+  const params = new URLSearchParams(window.location.search);
+  const inline = params.get("json");
+  if (inline) return loadText(inline);
+
+  const hash = window.location.hash.slice(1);
+  if (hash) return loadText(decodeURIComponent(hash));
+
+  const url = params.get("file");
+  if (!url) return;
+  try {
+    const response = await fetch(url);
+    loadText(await response.text());
+  } catch (error) {
+    showMessage((error as Error).message, "error");
+  }
+};
+
+const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+
+watch(filter, (value) => {
+  if (!value) return;
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => {
+    filterTimer = undefined;
+    if (!inputContentObject || inputContentObject instanceof Error) {
+      jsFilterOutput();
+      return;
+    }
+    outputEditor?.setValue(evalJsInContext(value, inputContentObject));
+  }, FILTER_DEBOUNCE_MS);
+});
+
+onMounted(() => {
+  inputHost.value?.addEventListener("paste", onPaste, true);
+  window.addEventListener("keydown", onKeyDown, true);
+  systemTheme.addEventListener("change", applySystemTheme);
+  void loadFromLocation();
+});
+
+onBeforeUnmount(() => {
+  inputHost.value?.removeEventListener("paste", onPaste, true);
+  window.removeEventListener("keydown", onKeyDown, true);
+  systemTheme.removeEventListener("change", applySystemTheme);
+  clearTimeout(filterTimer);
+});
+</script>
+
+<template>
+  <div class="fixed inset-x-0 top-0 bottom-[38px] flex" @dragover.prevent @drop.prevent="onDrop">
+    <div
+      id="inputEditor"
+      ref="inputHost"
+      class="absolute top-0 left-0 h-full"
+      :class="filter ? 'w-1/2 border-r border-border' : 'w-full'"
+    >
+      <EditorPane variant="input" @ready="onInputReady" />
+    </div>
+
+    <div
+      id="outputEditor"
+      ref="outputHost"
+      v-show="filter"
+      class="absolute top-0 right-0 h-full w-[calc(50%-10px)]"
+    >
+      <EditorPane variant="output" @ready="onOutputReady" />
+    </div>
+  </div>
+
+  <div
+    v-if="!hasContent"
+    class="pointer-events-none fixed top-6 left-[60px] font-extralight text-[#888]"
+  >
+    URL Params、XML、YAML 粘贴自动转为 JSON
+  </div>
+
+  <FooterBar v-model:filter="filter" @action="runAction" @open-file="fileInput?.click()" />
+
+  <Snackbar :message="message" @close="message = null" />
+
+  <input
+    ref="fileInput"
+    type="file"
+    accept=".json,application/json,text/plain"
+    class="hidden"
+    @change="onFileChange"
+  />
+</template>

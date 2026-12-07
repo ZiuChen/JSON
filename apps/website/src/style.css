@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+}
+
+:root {
+  --radius: 4px;
+  /* Mirrors the original MUI light palette (primary #3f51b5). */
+  --background: #f6f7f8;
+  --foreground: #1f1f1f;
+  --card: #ffffff;
+  --card-foreground: #1f1f1f;
+  --popover: #ffffff;
+  --popover-foreground: #1f1f1f;
+  --primary: #3f51b5;
+  --primary-foreground: #ffffff;
+  --secondary: #f50057;
+  --secondary-foreground: #ffffff;
+  --muted: #f0f0f1;
+  --muted-foreground: #888888;
+  --accent: rgba(0, 0, 0, 0.04);
+  --accent-foreground: #1f1f1f;
+  --destructive: #d32f2f;
+  --border: #e6e6e6;
+  --input: #e6e6e6;
+  --ring: #3f51b5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #303133;
+    --foreground: #f7f8f9;
+    --card: #303133;
+    --card-foreground: #f7f8f9;
+    --popover: #424242;
+    --popover-foreground: #f7f8f9;
+    --primary: #90caf9;
+    --primary-foreground: rgba(0, 0, 0, 0.87);
+    --secondary: #f48fb1;
+    --secondary-foreground: rgba(0, 0, 0, 0.87);
+    --muted: #3a3b3d;
+    --muted-foreground: #999999;
+    --accent: rgba(255, 255, 255, 0.08);
+    --accent-foreground: #f7f8f9;
+    --destructive: #f44336;
+    --border: #212121;
+    --input: #515151;
+    --ring: #90caf9;
+  }
+}
+
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+/* The read-only output pane sits on the page background, as in the original plugin. */
+#outputEditor .monaco-editor-background,
+#outputEditor .monaco-editor .margin {
+  background-color: #f6f7f8;
+}
+
+@media (prefers-color-scheme: dark) {
+  #outputEditor .monaco-editor-background,
+  #outputEditor .monaco-editor .margin {
+    background-color: #303133;
+  }
+}
+
+.monaco-editor .inputarea.ime-input {
+  z-index: 10;
+}
