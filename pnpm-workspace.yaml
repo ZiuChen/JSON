@@ -17,3 +17,15 @@ peerDependencyRules:
     - vite
   allowedVersions:
     vite: "*"
+# Optional native postinstall scripts from the toolchain / test stack. None of
+# them are needed to build the site, and approving them would require network
+# access to compile bindings during CI.
+allowBuilds:
+  "@parcel/watcher": false
+  bufferutil: false
+  core-js: false
+  edgedriver: false
+  esbuild: false
+  geckodriver: false
+  kerberos: false
+  utf-8-validate: false
