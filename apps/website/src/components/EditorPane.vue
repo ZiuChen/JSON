@@ -1,18 +1,18 @@
 <script setup lang="ts">
+import type * as monaco from "monaco-editor";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 
-import { createInputEditor, createOutputEditor } from "@/core/monaco";
+type Editor = monaco.editor.IStandaloneCodeEditor;
 
-const props = defineProps<{ variant: "input" | "output" }>();
-const emit = defineEmits<{ ready: [editor: ReturnType<typeof createInputEditor>] }>();
+const props = defineProps<{ create: (host: HTMLElement) => Editor }>();
+const emit = defineEmits<{ ready: [editor: Editor] }>();
 
 const host = ref<HTMLElement>();
-let editor: ReturnType<typeof createInputEditor> | undefined;
+let editor: Editor | undefined;
 
 onMounted(() => {
   if (!host.value) return;
-  editor =
-    props.variant === "input" ? createInputEditor(host.value) : createOutputEditor(host.value);
+  editor = props.create(host.value);
   emit("ready", editor);
 });
 

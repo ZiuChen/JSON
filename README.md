@@ -13,6 +13,7 @@
 - **JS 过滤**：右侧表达式直接作用于解析后的 JSON（`this` 即数据），例如 `.key.subkey`、`[0][1]`、`.list.map(x => x.id)`，结果自动美化分栏展示
 - **工具条**：重新格式化 `Alt+F`、折叠全部 `Alt+>`、展开全部 `Alt+Shift+>`、去除注释、压缩复制 `Alt+C`、压缩转义复制 `Alt+\`、转 XML 复制、转 TypeScript 复制
 - **大整数保真**：`json-bigint` 解析，超过 `Number.MAX_SAFE_INTEGER` 的 ID 不丢精度
+- **离线可用**：Service Worker 预缓存构建产物，第二次打开即为本地加载，断网也能用
 - **其他**：拖拽 / 打开本地 `.json` 文件、`?json=` 与 `?file=` 预填、跟随系统深浅色
 
 ## 开发
@@ -43,6 +44,12 @@ vp run website#build:utools   # 产出 apps/website/dist-utools
 检测到 `window.utools` 时，复制会走 uTools 的剪贴板桥而非 `navigator.clipboard`；纯网站环境自动降级。
 
 子包：`apps/website`（站点本体）。
+
+## 加载与缓存
+
+- 首屏只加载应用外壳（约 400 KB），monaco 编辑器内核（约 3.4 MB）在后台按需拉取，期间展示带进度条的加载态；进度按阶段推进（加载内核 → 初始化 → 启动 JSON 语言服务 → 就绪）。
+- 构建时生成 `sw-manifest.json`（含资源清单与版本号），`public/sw.js` 据此预缓存整站；缓存就绪后用 sonner 提示一次（按版本去重，更新版本才会再次提示）。
+- uTools 产物（`file://`）与 dev server 不注册 Service Worker。
 
 ## 部署
 

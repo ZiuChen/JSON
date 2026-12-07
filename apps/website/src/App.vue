@@ -2,17 +2,21 @@
 import JsonToTS from "json-to-ts";
 import type * as monaco from "monaco-editor";
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { Toaster } from "vue-sonner";
 
 import EditorPane from "@/components/EditorPane.vue";
 import FooterBar from "@/components/FooterBar.vue";
+import LoadingOverlay from "@/components/LoadingOverlay.vue";
 import Snackbar from "@/components/Snackbar.vue";
 import { copyText } from "@/core/clipboard";
 import { compressJson, evalJsInContext, formatText, parseJson, stripComments } from "@/core/json";
-import { applySystemTheme, jsonLanguageReady } from "@/core/monaco";
+import { registerOfflineCache } from "@/core/offline";
 import { jsonObjToXml } from "@/core/xml";
 import type { EditorAction, SnackbarMessage } from "@/types";
 
 type Editor = monaco.editor.IStandaloneCodeEditor;
+/** The lazily imported monaco wrapper; `undefined` until the chunk is in place. */
+type EditorApi = typeof import("@/core/editor");
 
 const FORMAT_ACTION = "editor.action.formatDocument";
 const FILTER_DEBOUNCE_MS = 50;
@@ -21,10 +25,17 @@ const hasContent = ref(false);
 const filter = ref("");
 const message = ref<SnackbarMessage | null>(null);
 
+const bootStage = ref("准备编辑器");
+const bootProgress = ref(6);
+const overlayVisible = ref(true);
+const engineReady = ref(false);
+
 const inputHost = ref<HTMLElement>();
 const outputHost = ref<HTMLElement>();
 const fileInput = ref<HTMLInputElement>();
 
+let editorApi: EditorApi | undefined;
+let progressTimer: ReturnType<typeof setInterval> | undefined;
 let inputEditor: Editor | undefined;
 let outputEditor: Editor | undefined;
 let inputContentObject: unknown | Error | null = null;
@@ -55,7 +66,7 @@ const formatDocumentWithRetry = (remaining = 8) => {
 const setEditorFormatValue = (text: string) => {
   if (!inputEditor) return;
   inputEditor.setValue(formatText(text));
-  void jsonLanguageReady().then(() => formatDocumentWithRetry());
+  void editorApi?.jsonLanguageReady().then(() => formatDocumentWithRetry());
 };
 
 const detectInputJson = (): boolean => {
@@ -183,6 +194,17 @@ const onInputReady = (editor: Editor) => {
       jsFilterOutput();
     }, FILTER_DEBOUNCE_MS);
   });
+
+  bootStage.value = "启动 JSON 语言服务";
+  bootProgress.value = 90;
+  void editorApi?.jsonLanguageReady().then(() => {
+    bootStage.value = "就绪";
+    bootProgress.value = 100;
+    setTimeout(() => {
+      overlayVisible.value = false;
+    }, 220);
+  });
+
   editor.focus();
 };
 
@@ -310,6 +332,46 @@ const listenUtoolsEntries = (): boolean => {
 
 const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
 
+const onSystemThemeChange = () => editorApi?.applySystemTheme();
+
+const stopProgressCreep = () => {
+  clearInterval(progressTimer);
+  progressTimer = undefined;
+};
+
+/** Nudges the bar forward while a network-bound step is still in flight. */
+const startProgressCreep = (limit: number) => {
+  stopProgressCreep();
+  progressTimer = setInterval(() => {
+    if (bootProgress.value >= limit) {
+      stopProgressCreep();
+      return;
+    }
+    bootProgress.value += Math.max(0.5, (limit - bootProgress.value) * 0.12);
+  }, 100);
+};
+
+const bootEditor = async () => {
+  bootStage.value = "加载编辑器内核";
+  bootProgress.value = 12;
+  startProgressCreep(72);
+
+  try {
+    editorApi = await import("@/core/editor");
+  } catch (error) {
+    stopProgressCreep();
+    bootStage.value = "编辑器加载失败";
+    bootProgress.value = 100;
+    showMessage(`编辑器加载失败：${(error as Error).message}`, "error");
+    return;
+  }
+
+  stopProgressCreep();
+  bootStage.value = "初始化编辑器";
+  bootProgress.value = 78;
+  engineReady.value = true;
+};
+
 watch(filter, (value) => {
   if (!value) return;
   clearTimeout(filterTimer);
@@ -326,16 +388,18 @@ watch(filter, (value) => {
 onMounted(() => {
   inputHost.value?.addEventListener("paste", onPaste, true);
   window.addEventListener("keydown", onKeyDown, true);
-  systemTheme.addEventListener("change", applySystemTheme);
+  systemTheme.addEventListener("change", onSystemThemeChange);
   listenUtoolsEntries();
-  void loadFromLocation();
+  void registerOfflineCache();
+  void bootEditor().then(() => loadFromLocation());
 });
 
 onBeforeUnmount(() => {
   inputHost.value?.removeEventListener("paste", onPaste, true);
   window.removeEventListener("keydown", onKeyDown, true);
-  systemTheme.removeEventListener("change", applySystemTheme);
+  systemTheme.removeEventListener("change", onSystemThemeChange);
   clearTimeout(filterTimer);
+  stopProgressCreep();
 });
 </script>
 
@@ -347,7 +411,11 @@ onBeforeUnmount(() => {
       class="absolute top-0 left-0 h-full"
       :class="filter ? 'w-1/2 border-r border-border' : 'w-full'"
     >
-      <EditorPane variant="input" @ready="onInputReady" />
+      <EditorPane
+        v-if="engineReady && editorApi"
+        :create="editorApi.createInputEditor"
+        @ready="onInputReady"
+      />
     </div>
 
     <div
@@ -356,7 +424,11 @@ onBeforeUnmount(() => {
       v-show="filter"
       class="absolute top-0 right-0 h-full w-[calc(50%-10px)]"
     >
-      <EditorPane variant="output" @ready="onOutputReady" />
+      <EditorPane
+        v-if="engineReady && editorApi"
+        :create="editorApi.createOutputEditor"
+        @ready="onOutputReady"
+      />
     </div>
   </div>
 
@@ -370,6 +442,10 @@ onBeforeUnmount(() => {
   <FooterBar v-model:filter="filter" @action="runAction" @open-file="fileInput?.click()" />
 
   <Snackbar :message="message" @close="message = null" />
+
+  <LoadingOverlay :percent="bootProgress" :label="bootStage" :visible="overlayVisible" />
+
+  <Toaster theme="system" position="top-center" :duration="3200" :close-button="true" rich-colors />
 
   <input
     ref="fileInput"

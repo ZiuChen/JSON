@@ -1,3 +1,5 @@
+// Loaded lazily by `App.vue`: this module pulls ~4 MB of monaco, so the shell
+// renders first and the editor streams in behind a progress overlay.
 import * as monaco from "monaco-editor/esm/vs/editor/editor.api.js";
 // Only the editor contributions this tool actually needs. Importing the package
 // root (`monaco-editor`) registers every contribution plus all 80+ languages.

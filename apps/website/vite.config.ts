@@ -3,7 +3,26 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import Icons from "unplugin-icons/vite";
+import type { Plugin } from "vite-plus";
 import { defineConfig } from "vite-plus";
+
+const SHELL_ASSET = /\.(?:js|css|ttf|woff2?|png|svg|ico)$/;
+
+/**
+ * `public/sw.js` precaches whatever this manifest lists, so the service worker
+ * itself never has to know asset hashes; the version doubles as a cache key.
+ */
+const serviceWorkerManifest = (): Plugin => ({
+  name: "json-editor:sw-manifest",
+  generateBundle(_options, bundle) {
+    const assets = Object.keys(bundle).filter((fileName) => SHELL_ASSET.test(fileName));
+    this.emitFile({
+      type: "asset",
+      fileName: "sw-manifest.json",
+      source: JSON.stringify({ version: Date.now().toString(36), assets }, null, 2),
+    });
+  },
+});
 
 export default defineConfig(({ mode }) => {
   // uTools loads `index.html` from the plugin directory, so its assets have to be
@@ -24,6 +43,7 @@ export default defineConfig(({ mode }) => {
       Icons({
         compiler: "vue3",
       }),
+      serviceWorkerManifest(),
     ],
     resolve: {
       alias: {
