@@ -5,10 +5,12 @@ import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Toaster } from "vue-sonner";
 
 import EditorPane from "@/components/EditorPane.vue";
+import BreadcrumbNav from "@/components/BreadcrumbNav.vue";
 import FooterBar from "@/components/FooterBar.vue";
 import LoadingOverlay from "@/components/LoadingOverlay.vue";
 import Snackbar from "@/components/Snackbar.vue";
 import { copyText } from "@/core/clipboard";
+import { jsonPathAt, type JsonPathSegment } from "@/core/jsonPath";
 import { compressJson, evalJsInContext, formatText, parseJson, stripComments } from "@/core/json";
 import { registerOfflineCache } from "@/core/offline";
 import { jsonObjToXml } from "@/core/xml";
@@ -24,6 +26,7 @@ const FILTER_DEBOUNCE_MS = 50;
 const hasContent = ref(false);
 const filter = ref("");
 const message = ref<SnackbarMessage | null>(null);
+const pathSegments = ref<JsonPathSegment[]>([]);
 
 const bootStage = ref("准备编辑器");
 const bootProgress = ref(6);
@@ -181,12 +184,51 @@ const actions: Record<EditorAction, () => void> = {
 
 const runAction = (action: EditorAction) => actions[action]();
 
+const updateBreadcrumb = () => {
+  if (!inputEditor) return;
+  const model = inputEditor.getModel();
+  if (!model) return;
+  pathSegments.value = jsonPathAt(model.getValue(), model.getOffsetAt(inputEditor.getPosition()));
+};
+
+/** Jumps to a breadcrumb segment and selects its key or element token. */
+const revealSegment = (segment: JsonPathSegment | null) => {
+  if (!inputEditor || !editorApi) return;
+  const model = inputEditor.getModel();
+  if (!model) return;
+
+  const offset = Math.max(0, segment?.offset ?? 0);
+  const position = model.getPositionAt(offset);
+  const word = segment?.isArrayIndex
+    ? undefined
+    : model.getWordAtPosition(model.getPositionAt(offset + 1));
+  inputEditor.setSelection(
+    word
+      ? new editorApi.monaco.Range(
+          position.lineNumber,
+          word.startColumn,
+          position.lineNumber,
+          word.endColumn,
+        )
+      : new editorApi.monaco.Range(
+          position.lineNumber,
+          position.column,
+          position.lineNumber,
+          position.column,
+        ),
+  );
+  inputEditor.revealLineInCenter(position.lineNumber);
+  inputEditor.focus();
+};
+
 const onInputReady = (editor: Editor) => {
   inputEditor = editor;
   hasContent.value = Boolean(editor.getValue());
+  editor.onDidChangeCursorSelection(updateBreadcrumb);
   editor.onDidChangeModelContent(() => {
     hasContent.value = Boolean(editor.getValue());
     inputContentObject = null;
+    updateBreadcrumb();
     if (!filter.value) return;
     clearTimeout(filterTimer);
     filterTimer = setTimeout(() => {
@@ -408,14 +450,18 @@ onBeforeUnmount(() => {
     <div
       id="inputEditor"
       ref="inputHost"
-      class="absolute top-0 left-0 h-full"
+      class="absolute top-0 left-0 flex h-full flex-col"
       :class="filter ? 'w-1/2 border-r border-border' : 'w-full'"
     >
-      <EditorPane
-        v-if="engineReady && editorApi"
-        :create="editorApi.createInputEditor"
-        @ready="onInputReady"
-      />
+      <BreadcrumbNav :segments="pathSegments" @select="revealSegment" />
+
+      <div class="min-h-0 flex-1">
+        <EditorPane
+          v-if="engineReady && editorApi"
+          :create="editorApi.createInputEditor"
+          @ready="onInputReady"
+        />
+      </div>
     </div>
 
     <div
@@ -434,7 +480,7 @@ onBeforeUnmount(() => {
 
   <div
     v-if="!hasContent"
-    class="pointer-events-none fixed top-6 left-[60px] font-extralight text-[#888]"
+    class="pointer-events-none fixed top-[46px] left-[60px] font-extralight text-[#888]"
   >
     URL Params、XML、YAML 粘贴自动转为 JSON
   </div>
