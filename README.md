@@ -1,70 +1,74 @@
-# JSON 编辑器
+# JSON Editor
 
-在线 JSON / JSONC 编辑器：粘贴即格式化，支持 URL Params、XML、YAML 自动转 JSON，内置 JS 过滤和常用转换动作。
+An online JSON / JSONC editor: paste to format, with URL params, XML, and YAML auto-converted to JSON, plus a JS filter and common conversion actions.
 
-复刻自 uTools 插件「JSON 编辑器」v1.7.1 的完整交互，用 Vue 3 + TypeScript 重写成纯网站。
+A full re-implementation of the uTools "JSON 编辑器" (JSON Editor) plugin v1.7.1 as a pure website, rebuilt with Vue 3 + TypeScript.
 
-在线使用：<https://ziuchen.github.io/JSON/>
+[中文文档](README.zh-CN.md)
 
-## 功能
+Live at: <https://ziuchen.github.io/JSON/>
 
-- **多格式嗅探**：粘贴 JSON、URL 参数（`a=1&b=2`）、XML、YAML 自动转成 JSON 并格式化
-- **JSONC 支持**：允许 `//` 与 `/* */` 注释，格式化会保留注释
-- **JS 过滤**：右侧表达式直接作用于解析后的 JSON（`this` 即数据），例如 `.key.subkey`、`[0][1]`、`.list.map(x => x.id)`，结果自动美化分栏展示
-- **工具条**：重新格式化 `Alt+F`、折叠全部 `Alt+>`、展开全部 `Alt+Shift+>`、去除注释、压缩复制 `Alt+C`、压缩转义复制 `Alt+\`、转 XML 复制、转 TypeScript 复制
-- **大整数保真**：`json-bigint` 解析，超过 `Number.MAX_SAFE_INTEGER` 的 ID 不丢精度
-- **离线可用**：Service Worker 预缓存构建产物，第二次打开即为本地加载，断网也能用
-- **其他**：拖拽 / 打开本地 `.json` 文件、`?json=` 与 `?file=` 预填、跟随系统深浅色
+## Features
 
-## 开发
+- **Format sniffing**: pasted JSON, URL params (`a=1&b=2`), XML, and YAML are auto-converted to formatted JSON
+- **JSONC support**: `//` and `/* */` comments are allowed; formatting keeps them intact
+- **JS filter**: expressions in the right pane run against the parsed JSON (available as `this`), e.g. `.key.subkey`, `[0][1]`, `.list.map(x => x.id)`; the result is pretty-printed in a split pane
+- **Breadcrumb navigation**: a path bar above the editor tracks the cursor (`$ a b [0] tags`); array elements use indices, long paths collapse their head, and clicking any segment jumps back and selects that key. The scan is lexical, so partially typed JSON still shows the nearest balanced container
+- **Minimap**: the input editor ships with a minimap for long documents (core monaco, zero extra bundle cost)
+- **Toolbar**: reformat `Alt+F`, fold all `Alt+>`, unfold all `Alt+Shift+>`, strip comments, copy minified `Alt+C`, copy minified & escaped `Alt+\`, convert to XML, convert to TypeScript
+- **BigInt-safe**: parsed with `json-bigint`, so IDs beyond `Number.MAX_SAFE_INTEGER` keep full precision
+- **Offline**: a service worker precaches the build; the second visit loads from local cache and works without a network
+- **More**: drag & drop / open local `.json` files, `?json=` and `?file=` prefill, follows the system light/dark theme
 
-```bash
-vp install            # 安装依赖
-vp run dev            # 起开发服务器
-vp run -r test        # 跑单测
-vp run -r build       # 构建
-```
-
-## uTools 插件
-
-同一个 `apps/website` 也能打包成 uTools 插件（与网站共用一份源码）：
+## Development
 
 ```bash
-vp run website#build:utools   # 产出 apps/website/dist-utools
+vp install            # install dependencies
+vp run dev            # start the dev server
+vp run -r test        # run unit tests
+vp run -r build       # build
 ```
 
-`dist-utools` 内已包含 `plugin.json`、`preload.js` 与 `logo.png`，在 uTools 开发者工具里直接「加载本地插件」指向该目录即可。base 会自动切换成相对路径 `./`，因为 uTools 是以本地文件方式加载 `index.html`。
+## uTools plugin
 
-插件入口（与官方版 JSON 编辑器一致）：
+The same `apps/website` also builds as a uTools plugin (one source, two artifacts):
 
-- 关键字 `Json`，或输入/粘贴一段 JSON
-- 选中一个 `.json` 文件
-- 输入 URL 参数（如 `a=1&b=2`），直接转成 JSON
+```bash
+vp run website#build:utools   # produces apps/website/dist-utools
+```
 
-检测到 `window.utools` 时，复制会走 uTools 的剪贴板桥而非 `navigator.clipboard`；纯网站环境自动降级。
+`dist-utools` already contains `plugin.json`, `preload.js`, and `logo.png` — point the uTools developer tools "load local plugin" at that directory. The base is automatically switched to the relative `./` because uTools loads `index.html` as a local file.
 
-子包：`apps/website`（站点本体）。
+Plugin entries (identical to the official JSON editor):
 
-## 加载与缓存
+- keyword `Json`, or type/paste a piece of JSON
+- select a `.json` file
+- type URL params (like `a=1&b=2`) and get JSON directly
 
-- 首屏只加载应用外壳（约 400 KB），monaco 编辑器内核（约 3.4 MB）在后台按需拉取，期间展示带进度条的加载态；进度按阶段推进（加载内核 → 初始化 → 启动 JSON 语言服务 → 就绪）。
-- 构建时生成 `sw-manifest.json`（含资源清单与版本号），`public/sw.js` 据此预缓存整站；缓存就绪后用 sonner 提示一次（按版本去重，更新版本才会再次提示）。
-- uTools 产物（`file://`）与 dev server 不注册 Service Worker。
+When `window.utools` is detected, copying goes through the uTools clipboard bridge instead of `navigator.clipboard`; the plain website falls back automatically.
 
-## 部署
+Package: `apps/website` (the site itself).
 
-推送 `main` 分支会触发 [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml)，构建 `apps/website` 并发布到 GitHub Pages。
+## Loading & caching
 
-构建时通过 `VITE_BASE_PATH=/JSON/` 适配项目页子路径；本地构建默认挂在根路径。
+- The first paint loads only the app shell (~400 KB); the monaco editor core (~3.4 MB) streams in behind a progress overlay, advancing through stages (load core → init → start JSON language service → ready).
+- At build time a `sw-manifest.json` (resource list + version) is generated; `public/sw.js` precaches the whole site from it. Once the cache is ready, a sonner toast shows once (deduplicated by version — a new version is required before it shows again).
+- The uTools artifact (`file://`) and the dev server never register a service worker.
 
-## 结构
+## Deployment
+
+Pushing to `main` triggers [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml), which builds `apps/website` and publishes to GitHub Pages.
+
+The build sets `VITE_BASE_PATH=/JSON/` to match the project-page subpath; a local build defaults to the root path.
+
+## Structure
 
 ```
 apps/website
-├── src/components     # EditorPane / FooterBar / Snackbar / ui
-├── src/core           # json(xml) 解析与转换、monaco 封装、剪贴板
-├── src/style.css      # Tailwind 4 + shadcn 变量 + 编辑器样式
-└── tests              # 纯函数单测
+├── src/components     # EditorPane / BreadcrumbNav / FooterBar / Snackbar / ui
+├── src/core           # json/xml parsing & conversion, JSON path lexer, monaco wrapper, clipboard
+├── src/style.css      # Tailwind 4 + shadcn variables + editor styles
+└── tests              # unit tests for the pure functions
 ```
 
-技术栈：Vue 3 · TypeScript · Vite+ · Tailwind CSS 4 · shadcn-vue (reka-ui) · monaco-editor · iconify (mdi)。
+Tech stack: Vue 3 · TypeScript · Vite+ · Tailwind CSS 4 · shadcn-vue (reka-ui) · monaco-editor · iconify (mdi).
