@@ -64,7 +64,7 @@ export function createInputEditor(host: HTMLElement): monaco.editor.IStandaloneC
     formatOnPaste: true,
     formatOnType: true,
     automaticLayout: true,
-    minimap: { enabled: false },
+    minimap: { enabled: true },
     contextmenu: false,
     scrollBeyondLastLine: false,
     showFoldingControls: "always",
