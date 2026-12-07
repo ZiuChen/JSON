@@ -24,7 +24,25 @@ vp run -r test        # 跑单测
 vp run -r build       # 构建
 ```
 
-子包：`apps/website`（站点本体）、`packages/utils`（共享工具包）。
+## uTools 插件
+
+同一个 `apps/website` 也能打包成 uTools 插件（与网站共用一份源码）：
+
+```bash
+vp run website#build:utools   # 产出 apps/website/dist-utools
+```
+
+`dist-utools` 内已包含 `plugin.json`、`preload.js` 与 `logo.png`，在 uTools 开发者工具里直接「加载本地插件」指向该目录即可。base 会自动切换成相对路径 `./`，因为 uTools 是以本地文件方式加载 `index.html`。
+
+插件入口（与官方版 JSON 编辑器一致）：
+
+- 关键字 `Json`，或输入/粘贴一段 JSON
+- 选中一个 `.json` 文件
+- 输入 URL 参数（如 `a=1&b=2`），直接转成 JSON
+
+检测到 `window.utools` 时，复制会走 uTools 的剪贴板桥而非 `navigator.clipboard`；纯网站环境自动降级。
+
+子包：`apps/website`（站点本体）。
 
 ## 部署
 

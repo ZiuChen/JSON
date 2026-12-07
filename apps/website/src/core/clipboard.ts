@@ -1,4 +1,7 @@
 export async function copyText(text: string): Promise<void> {
+  // uTools exposes a synchronous clipboard bridge; prefer it inside the plugin.
+  if (window.utools?.copyText?.(text)) return;
+
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);

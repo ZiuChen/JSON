@@ -285,6 +285,29 @@ const loadFromLocation = async () => {
   }
 };
 
+/** uTools hands over a regex payload or a file path through onPluginEnter. */
+const listenUtoolsEntries = (): boolean => {
+  const utools = window.utools;
+  if (!utools?.onPluginEnter) return false;
+
+  utools.onPluginEnter(({ type, payload }) => {
+    filter.value = "";
+    inputContentObject = null;
+
+    if (type === "regex" && typeof payload === "string") {
+      loadText(payload);
+      return;
+    }
+    if (type === "files" && Array.isArray(payload)) {
+      const filePath = (payload[0] as { path?: string } | undefined)?.path;
+      const content = filePath ? window.services?.readFileContent?.(filePath) : "";
+      if (content) loadText(content);
+    }
+  });
+
+  return true;
+};
+
 const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
 
 watch(filter, (value) => {
@@ -304,6 +327,7 @@ onMounted(() => {
   inputHost.value?.addEventListener("paste", onPaste, true);
   window.addEventListener("keydown", onKeyDown, true);
   systemTheme.addEventListener("change", applySystemTheme);
+  listenUtoolsEntries();
   void loadFromLocation();
 });
 

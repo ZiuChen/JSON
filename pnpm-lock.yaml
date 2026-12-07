@@ -259,18 +259,6 @@ importers:
         specifier: 'catalog:'
         version: 1.6.0(fb071226e973a7fa3a1eefdaccf2f95a)
 
-  packages/utils:
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.5
-        version: 26.6.11
-      typescript:
-        specifier: ^7.0.2
-        version: 7.0.2
-      vite-plus:
-        specifier: 'catalog:'
-        version: 1.6.0(fb071226e973a7fa3a1eefdaccf2f95a)
-
 packages:
 
   '@adobe/css-tools@4.3.3':
