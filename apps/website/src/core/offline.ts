@@ -1,13 +1,21 @@
 import { toast } from "vue-sonner";
 
 const ANNOUNCED_KEY = "json-editor:cache-version";
+const CACHE_PROTOCOLS = new Set(["http:", "https:"]);
 
 /**
- * Offline cache is a production-only nicety: uTools loads the page from
- * `file://`, and dev-server HMR must never be shadowed by a stale cache.
+ * The offline cache only makes sense for a served site. uTools loads the page
+ * from `file://` — already local, and the browser refuses to register a service
+ * worker there anyway — and dev-server HMR must never be shadowed by a stale
+ * cache. Returning early also keeps the "cache is ready" toast away from every
+ * environment that cannot actually cache.
  */
 const canRegister = (): boolean =>
-  import.meta.env.PROD && "serviceWorker" in navigator && window.isSecureContext;
+  import.meta.env.PROD &&
+  !window.utools &&
+  CACHE_PROTOCOLS.has(window.location.protocol) &&
+  "serviceWorker" in navigator &&
+  window.isSecureContext;
 
 const announce = (version: string): void => {
   if (localStorage.getItem(ANNOUNCED_KEY) === version) return;

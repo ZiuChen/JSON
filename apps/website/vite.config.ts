@@ -1,3 +1,4 @@
+import { rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
@@ -24,15 +25,30 @@ const serviceWorkerManifest = (): Plugin => ({
   },
 });
 
+/**
+ * uTools opens the plugin over `file://`, where a service worker can neither
+ * register nor serve anything. Shipping the worker there only advertises an
+ * offline cache that can never exist, so drop it from that build.
+ */
+const dropServiceWorker = (outDir: string): Plugin => ({
+  name: "json-editor:drop-sw",
+  closeBundle() {
+    for (const file of ["sw.js", "sw-manifest.json"]) {
+      rmSync(fileURLToPath(new URL(`./${outDir}/${file}`, import.meta.url)), { force: true });
+    }
+  },
+});
+
 export default defineConfig(({ mode }) => {
   // uTools loads `index.html` from the plugin directory, so its assets have to be
   // referenced relatively; the GitHub Pages build lives under /<repo>/ instead.
   const isUtools = mode === "utools";
+  const outDir = isUtools ? "dist-utools" : "dist";
 
   return {
     base: isUtools ? "./" : process.env.VITE_BASE_PATH || "/",
     build: {
-      outDir: isUtools ? "dist-utools" : "dist",
+      outDir,
       emptyOutDir: true,
       // Splitting monaco into its own chunk caches better, but costs ~7% extra
       // total bytes (minifier state is no longer shared), so keep one chunk.
@@ -43,7 +59,7 @@ export default defineConfig(({ mode }) => {
       Icons({
         compiler: "vue3",
       }),
-      serviceWorkerManifest(),
+      isUtools ? dropServiceWorker(outDir) : serviceWorkerManifest(),
     ],
     resolve: {
       alias: {

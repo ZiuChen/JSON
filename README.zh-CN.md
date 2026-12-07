@@ -53,7 +53,7 @@ vp run website#build:utools   # 产出 apps/website/dist-utools
 
 - 首屏只加载应用外壳（约 400 KB），monaco 编辑器内核（约 3.4 MB）在后台按需拉取，期间展示带进度条的加载态；编辑器一挂载就撤掉遮罩，JSON 语言服务继续在后台加载——这部分失败时编辑器照常可用（仅高亮/格式化不可用），并以提示替代永久卡住的遮罩。
 - 构建时生成 `sw-manifest.json`（含资源清单与版本号），`public/sw.js` 据此预缓存整站；缓存就绪后用 sonner 提示一次（按版本去重，更新版本才会再次提示）。
-- uTools 产物（`file://`）与 dev server 不注册 Service Worker。
+- 缓存只在 http(s) 下生效：dev server 与 uTools 产物（`file://`）都不注册 Service Worker，也不会弹缓存提示；`dist-utools` 里已剔除 `sw.js` 与 `sw-manifest.json`，插件目录本身就是本地副本。
 
 ## 部署
 
