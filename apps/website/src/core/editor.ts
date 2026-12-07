@@ -39,13 +39,42 @@ globalThis.MonacoEnvironment = {
 export const LIGHT_THEME = "vs";
 export const DARK_THEME = "vs-dark";
 
+const LANGUAGE_MODE_TIMEOUT_MS = 8000;
+
+const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`语言服务加载超时（${ms}ms）`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+
 /**
  * monaco loads the JSON language mode as a lazy chunk and only registers the
  * document formatting provider once it is in place, so the first format request
- * on a cold editor is a no-op. Resolves after that chunk has loaded.
+ * on a cold editor is a no-op. Resolves `true` once that chunk is in place and
+ * `false` when it fails or stalls: this is the one asset a `file://` host can
+ * refuse to serve, and no caller may be left hanging on it.
  */
-export const jsonLanguageReady = (): Promise<void> =>
-  import("monaco-editor/esm/vs/languages/features/json/jsonMode.js").then(() => undefined);
+export async function jsonLanguageReady(): Promise<boolean> {
+  try {
+    await withTimeout(
+      import("monaco-editor/esm/vs/languages/features/json/jsonMode.js"),
+      LANGUAGE_MODE_TIMEOUT_MS,
+    );
+    return true;
+  } catch (error) {
+    console.error("[monaco] JSON 语言服务不可用", error);
+    return false;
+  }
+}
 
 export function prefersDark(): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;

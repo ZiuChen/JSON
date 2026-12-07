@@ -22,6 +22,7 @@ type EditorApi = typeof import("@/core/editor");
 
 const FORMAT_ACTION = "editor.action.formatDocument";
 const FILTER_DEBOUNCE_MS = 50;
+const BOOT_WATCHDOG_MS = 10000;
 
 const hasContent = ref(false);
 const filter = ref("");
@@ -69,7 +70,9 @@ const formatDocumentWithRetry = (remaining = 8) => {
 const setEditorFormatValue = (text: string) => {
   if (!inputEditor) return;
   inputEditor.setValue(formatText(text));
-  void editorApi?.jsonLanguageReady().then(() => formatDocumentWithRetry());
+  void editorApi?.jsonLanguageReady().then((ready) => {
+    if (ready) formatDocumentWithRetry();
+  });
 };
 
 const detectInputJson = (): boolean => {
@@ -237,17 +240,16 @@ const onInputReady = (editor: Editor) => {
     }, FILTER_DEBOUNCE_MS);
   });
 
-  bootStage.value = "启动 JSON 语言服务";
-  bootProgress.value = 90;
-  void editorApi?.jsonLanguageReady().then(() => {
-    bootStage.value = "就绪";
-    bootProgress.value = 100;
-    setTimeout(() => {
-      overlayVisible.value = false;
-    }, 220);
-  });
-
+  // The editor is interactive as soon as monaco's core is mounted, so the
+  // overlay must not wait on the JSON language chunk: that chunk is exactly the
+  // one a `file://` host refuses, and a stuck overlay hides a working editor.
   editor.focus();
+  revealEditor();
+
+  void editorApi?.jsonLanguageReady().then((ready) => {
+    if (ready) return;
+    showMessage("JSON 语言服务加载失败，语法高亮与格式化不可用", "error");
+  });
 };
 
 const onOutputReady = (editor: Editor) => {
@@ -393,6 +395,21 @@ const startProgressCreep = (limit: number) => {
   }, 100);
 };
 
+/** The single exit of the overlay: every boot path, success or not, ends here. */
+const revealEditor = (stage = "就绪") => {
+  stopProgressCreep();
+  bootStage.value = stage;
+  bootProgress.value = 100;
+  setTimeout(() => {
+    overlayVisible.value = false;
+  }, 220);
+};
+
+/** Diagnostics only: the throw is what the import sites catch, so don't prevent it. */
+const onPreloadError = (event: Event) => {
+  console.error("[vite] 资源预加载失败", (event as CustomEvent).payload);
+};
+
 const bootEditor = async () => {
   bootStage.value = "加载编辑器内核";
   bootProgress.value = 12;
@@ -401,10 +418,9 @@ const bootEditor = async () => {
   try {
     editorApi = await import("@/core/editor");
   } catch (error) {
-    stopProgressCreep();
-    bootStage.value = "编辑器加载失败";
-    bootProgress.value = 100;
+    console.error(error);
     showMessage(`编辑器加载失败：${(error as Error).message}`, "error");
+    setTimeout(() => revealEditor("编辑器加载失败"), 800);
     return;
   }
 
@@ -412,6 +428,15 @@ const bootEditor = async () => {
   bootStage.value = "初始化编辑器";
   bootProgress.value = 78;
   engineReady.value = true;
+
+  // `onInputReady` is the only path that lifts the overlay, and monaco can fail
+  // to create an editor without ever calling back. A stuck overlay renders the
+  // whole app unreachable, so give up on it rather than leave it spinning.
+  setTimeout(() => {
+    if (!overlayVisible.value) return;
+    showMessage("编辑器初始化超时", "error");
+    revealEditor("编辑器初始化超时");
+  }, BOOT_WATCHDOG_MS);
 };
 
 watch(filter, (value) => {
@@ -430,6 +455,7 @@ watch(filter, (value) => {
 onMounted(() => {
   inputHost.value?.addEventListener("paste", onPaste, true);
   window.addEventListener("keydown", onKeyDown, true);
+  window.addEventListener("vite:preloadError", onPreloadError);
   systemTheme.addEventListener("change", onSystemThemeChange);
   listenUtoolsEntries();
   void registerOfflineCache();
@@ -439,6 +465,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   inputHost.value?.removeEventListener("paste", onPaste, true);
   window.removeEventListener("keydown", onKeyDown, true);
+  window.removeEventListener("vite:preloadError", onPreloadError);
   systemTheme.removeEventListener("change", onSystemThemeChange);
   clearTimeout(filterTimer);
   stopProgressCreep();

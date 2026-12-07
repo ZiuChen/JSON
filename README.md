@@ -51,7 +51,7 @@ Package: `apps/website` (the site itself).
 
 ## Loading & caching
 
-- The first paint loads only the app shell (~400 KB); the monaco editor core (~3.4 MB) streams in behind a progress overlay, advancing through stages (load core → init → start JSON language service → ready).
+- The first paint loads only the app shell (~400 KB); the monaco editor core (~3.4 MB) streams in behind a progress overlay. The overlay lifts as soon as the editor mounts, while the JSON language service keeps loading in the background — if that last chunk fails, the editor stays usable (just without highlighting/formatting) and a toast replaces the stuck overlay.
 - At build time a `sw-manifest.json` (resource list + version) is generated; `public/sw.js` precaches the whole site from it. Once the cache is ready, a sonner toast shows once (deduplicated by version — a new version is required before it shows again).
 - The uTools artifact (`file://`) and the dev server never register a service worker.
 
